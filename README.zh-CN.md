@@ -10,7 +10,7 @@
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?style=flat-square&logo=apple)](#安装)
 [![Universal](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555?style=flat-square)](#安装)
 [![Notarized](https://img.shields.io/badge/Apple-notarized-34c759?style=flat-square&logo=apple)](https://github.com/ZephyrDeng/one-shutdown/releases/latest)
-[![Swift](https://img.shields.io/badge/Swift-287%20lines-F05138?style=flat-square&logo=swift&logoColor=white)](Sources/main.swift)
+[![Swift](https://img.shields.io/badge/Swift-401%20lines-F05138?style=flat-square&logo=swift&logoColor=white)](Sources/main.swift)
 [![License: MIT](https://img.shields.io/github/license/ZephyrDeng/one-shutdown?style=flat-square)](LICENSE)
 
 [English](README.md) · 简体中文
@@ -52,6 +52,8 @@
 
 菜单第一行实时显示还有几个 agent 会话在跑；确认后屏幕中央弹出 HUD，逐个跟踪 agent 的退出和 App 的强退，外圈绕着一圈旋转的 [BorderBeam](https://github.com/xxvzzczxxl/border-beam) 流光。按住 ⌥ 点菜单栏图标可以看演示。
 
+也可以在任何 App 里连按两次 <kbd>⌘</kbd><kbd>⎋</kbd> 弹出关机确认框。长任务（比如 agent）跑着人走开时，开启菜单里的 **永不锁屏（闲置时黑屏）**：macOS 不会熄屏也不会锁屏，闲置到系统设定的熄屏时长时改为在所有屏幕盖上纯黑窗口，动一下键鼠就亮——注意黑屏期间**不会锁屏**，任何人碰一下都能看到桌面。
+
 Finder、后台服务和菜单栏小工具不会被强退，它们在系统关机时正常退出。
 
 |  | 菜单 → 关机 | `sudo shutdown -h now` | **OneShutdown** |
@@ -88,13 +90,14 @@ cd one-shutdown
 open build/OneShutdown.app
 ```
 
-App 本体是 [287 行 Swift](Sources/main.swift)，光束动画来自内置的 [BorderBeamKit](Packages/BorderBeamKit/) 包（SwiftUI + Metal shader，移植自 border-beam 网页库）。运行前可以先读一遍。
+App 本体是 [401 行 Swift](Sources/main.swift)，光束动画来自内置的 [BorderBeamKit](Packages/BorderBeamKit/) 包（SwiftUI + Metal shader，移植自 border-beam 网页库）。运行前可以先读一遍。
 
 ## 想法与贡献
 
 欢迎提 Issue 和 PR。下面这些方向可能有人需要：
 
-- [ ] 全局快捷键
+- [x] 全局快捷键（v2.1）
+- [x] 永不锁屏但黑屏（v2.1）
 - [ ] 重启 / 注销
 - [ ] 「这些 App 不要强退」白名单
 - [x] 等 AI agent 会话写完记录再关机（v2.0）

@@ -1,7 +1,9 @@
-// OneShutdown — 菜单栏一键关机:强制退出所有 App,跳过一切「确认退出/是否保存」弹窗
+// OneShutdown — 菜单栏一键关机:强制退出所有 App,跳过一切「确认退出/是否保存」弹窗;全局 ⌘⎋⎋ 热键、永不锁屏黑屏
 // 构建: ./build.sh
 
 import AppKit
+import Carbon
+import IOKit.pwr_mgt
 import SwiftUI
 import BorderBeamKit
 
@@ -165,7 +167,7 @@ final class Actions: NSObject, NSMenuDelegate {
     }
 
     @objc func shutdownNow() {
-        guard !busy else { return }
+        guard !busy, NSApp.modalWindow == nil else { return }
 
         let agents = runningAgents()
 
@@ -185,6 +187,7 @@ final class Actions: NSObject, NSMenuDelegate {
         alert.informativeText = info
         alert.addButton(withTitle: zh ? "关机" : "Shut Down")
         alert.addButton(withTitle: zh ? "取消" : "Cancel")
+        alert.buttons[1].keyEquivalent = "\u{1b}"
         NSApp.activate(ignoringOtherApps: true) // accessory 应用需主动抢焦点,否则弹窗可能藏在后面
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
@@ -260,7 +263,95 @@ final class Actions: NSObject, NSMenuDelegate {
     }
 }
 
+// 永不锁屏:持有「禁止闲置熄屏」断言 → 不熄屏、不起屏保、不锁屏;本该熄屏的时刻改为盖黑窗
+final class Blackout: NSObject {
+    private var assertion: IOPMAssertionID = 0
+    private var awake = false
+    private var windows: [NSWindow] = []
+    private var shownAt = Date()
+    private var timer: Timer?
+    private var idleLimit: TimeInterval = 600
+    private(set) var enabled = false
+
+    // 无需任何权限的全局闲置时长(键鼠任意输入都会清零)
+    private func idleSeconds() -> TimeInterval {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+
+    // 跟随系统「关闭显示器」时长;系统设为「永不」时用 10 分钟
+    private func systemDisplaySleep() -> TimeInterval {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset"); p.arguments = ["-g"]
+        let out = Pipe(); p.standardOutput = out; p.standardError = Pipe()
+        guard (try? p.run()) != nil else { return 600 }
+        let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        p.waitUntilExit()
+        let line = text.split(separator: "\n").first { $0.contains("displaysleep") } ?? ""
+        let mins = line.split(separator: " ").compactMap { Int($0) }.first ?? 0
+        return mins > 0 ? TimeInterval(mins * 60) : 600
+    }
+
+    // 开关开着或黑窗盖着时都要持有断言,否则「立即黑屏」后系统照样会熄屏锁屏
+    private func sync() {
+        let want = enabled || !windows.isEmpty
+        if want && !awake {
+            awake = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+                IOPMAssertionLevel(kIOPMAssertionLevelOn), "OneShutdown never-lock" as CFString, &assertion) == kIOReturnSuccess
+        } else if !want && awake {
+            IOPMAssertionRelease(assertion); awake = false
+        }
+        if want && timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in self.tick() }
+        } else if !want { timer?.invalidate(); timer = nil }
+    }
+
+    func setEnabled(_ on: Bool) {
+        enabled = on
+        UserDefaults.standard.set(on, forKey: "neverLock")
+        if on { idleLimit = systemDisplaySleep() }
+        sync()
+    }
+
+    @objc func toggle(_ sender: NSMenuItem) {
+        setEnabled(!enabled)
+        sender.state = enabled ? .on : .off
+    }
+
+    @objc func blankNow() { show() }
+
+    private func tick() {
+        let idle = idleSeconds()
+        if windows.isEmpty {
+            if enabled && idle >= idleLimit { show() }
+        } else if idle < Date().timeIntervalSince(shownAt) - 1 {
+            hide() // 盖上 1s 之后出现的任何输入都亮屏;1s 宽限防止点菜单的那下鼠标立刻把黑屏撤掉
+        }
+    }
+
+    private func show() {
+        guard windows.isEmpty else { return }
+        shownAt = Date()
+        windows = NSScreen.screens.map { s in
+            let w = NSWindow(contentRect: s.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            w.backgroundColor = .black
+            w.level = .screenSaver // 盖住菜单栏和全屏 App
+            w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+            w.isReleasedWhenClosed = false
+            w.orderFrontRegardless()
+            return w
+        }
+        NSCursor.setHiddenUntilMouseMoves(true)
+        sync()
+    }
+
+    private func hide() {
+        windows.forEach { $0.orderOut(nil) }
+        windows = []
+        sync()
+    }
+}
+
 let actions = Actions()
+let blackout = Blackout()
 let zh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
 
 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -271,7 +362,7 @@ let statusItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 statusItem.isEnabled = false
 menu.addItem(statusItem)
 menu.addItem(.separator())
-let shutdownItem = NSMenuItem(title: zh ? "立即关机" : "Shut Down Now", action: #selector(Actions.shutdownNow), keyEquivalent: "")
+let shutdownItem = NSMenuItem(title: zh ? "立即关机(⌘⎋ 连按两次)" : "Shut Down Now (⌘⎋ twice)", action: #selector(Actions.shutdownNow), keyEquivalent: "")
 shutdownItem.target = actions
 menu.addItem(shutdownItem)
 // alternate 项:与其前一普通项同位配对,⌥按下时那行原地变成预览项
@@ -280,9 +371,31 @@ previewItem.target = actions
 previewItem.isAlternate = true
 menu.addItem(previewItem)
 menu.addItem(.separator())
+let neverLockItem = NSMenuItem(title: zh ? "永不锁屏(闲置时黑屏)" : "Never Lock (Blank When Idle)", action: #selector(Blackout.toggle(_:)), keyEquivalent: "")
+neverLockItem.target = blackout
+menu.addItem(neverLockItem)
+let blankItem = NSMenuItem(title: zh ? "立即黑屏" : "Blank Screen Now", action: #selector(Blackout.blankNow), keyEquivalent: "")
+blankItem.target = blackout
+menu.addItem(blankItem)
+menu.addItem(.separator())
+if UserDefaults.standard.bool(forKey: "neverLock") { blackout.setEnabled(true); neverLockItem.state = .on }
 menu.addItem(NSMenuItem(title: zh ? "退出" : "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 item.menu = menu
 menu.delegate = actions // 展开时刷新「运行中 agent」行
+
+// Carbon 热键:不需要辅助功能权限,按键被吞掉不会传给前台 App;连按两次(<0.5s)才弹关机确认,防误触
+var lastHotkey = Date.distantPast
+var hotKeyRef: EventHotKeyRef?
+var hotKeySpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+    if Date().timeIntervalSince(lastHotkey) < 0.5 {
+        lastHotkey = .distantPast
+        DispatchQueue.main.async { actions.shutdownNow() } // 别在 Carbon 回调里直接跑 runModal
+    } else { lastHotkey = Date() }
+    return noErr
+}, 1, &hotKeySpec, nil, nil)
+let hotKeyStatus = RegisterEventHotKey(UInt32(kVK_Escape), UInt32(cmdKey), EventHotKeyID(signature: OSType(0x4F534854), id: 1), GetApplicationEventTarget(), 0, &hotKeyRef)
+if hotKeyStatus != noErr { fputs("RegisterEventHotKey failed: \(hotKeyStatus)\n", stderr) }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory) // 不占 Dock

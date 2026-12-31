@@ -10,7 +10,7 @@
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?style=flat-square&logo=apple)](#install)
 [![Universal](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555?style=flat-square)](#install)
 [![Notarized](https://img.shields.io/badge/Apple-notarized-34c759?style=flat-square&logo=apple)](https://github.com/ZephyrDeng/one-shutdown/releases/latest)
-[![Swift](https://img.shields.io/badge/Swift-287%20lines-F05138?style=flat-square&logo=swift&logoColor=white)](Sources/main.swift)
+[![Swift](https://img.shields.io/badge/Swift-401%20lines-F05138?style=flat-square&logo=swift&logoColor=white)](Sources/main.swift)
 [![License: MIT](https://img.shields.io/github/license/ZephyrDeng/one-shutdown?style=flat-square)](LICENSE)
 
 English · [简体中文](README.zh-CN.md)
@@ -52,6 +52,8 @@ Click the <kbd>⏻</kbd> icon in the menu bar → **Shut Down Now**. That's it.
 
 The menu shows a live agent count before you commit; on confirm, a center-screen HUD tracks each agent's exit and every force-quit, ringed by a rotating [BorderBeam](https://github.com/xxvzzczxxl/border-beam) glow. ⌥-click the icon for a demo.
 
+You can also press <kbd>⌘</kbd><kbd>⎋</kbd> twice quickly from any app to open the shutdown confirmation dialog. Toggle **Never Lock (Blank When Idle)** in the menu when leaving a long task (like an agent) running: it keeps macOS from sleeping the display or locking the screen, covers every display in black once the system display-sleep timeout is reached, and clears on any key or mouse input — note that the screen is **not locked** while blanked, so anyone who touches the Mac can see your desktop.
+
 Finder, background services and menu-bar utilities are left alone and quit as part of the regular shutdown.
 
 |  | Apple menu → Shut Down | `sudo shutdown -h now` | **OneShutdown** |
@@ -88,13 +90,14 @@ cd one-shutdown
 open build/OneShutdown.app
 ```
 
-The app itself is [287 lines of Swift](Sources/main.swift); the beam animation comes from the vendored [BorderBeamKit](Packages/BorderBeamKit/) package (SwiftUI + Metal shaders, ported from the border-beam web library). Read it before you run it.
+The app itself is [401 lines of Swift](Sources/main.swift); the beam animation comes from the vendored [BorderBeamKit](Packages/BorderBeamKit/) package (SwiftUI + Metal shaders, ported from the border-beam web library). Read it before you run it.
 
 ## Ideas & contributing
 
 Issues and PRs are welcome. Some directions people may want:
 
-- [ ] Global hotkey
+- [x] Global hotkey (v2.1)
+- [x] Never lock, blank instead (v2.1)
 - [ ] Restart / Log Out variants
 - [ ] An "always spare these apps" list
 - [x] Wait for AI agent sessions to flush logs (v2.0)
