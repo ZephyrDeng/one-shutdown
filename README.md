@@ -10,7 +10,7 @@
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?style=flat-square&logo=apple)](#install)
 [![Universal](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555?style=flat-square)](#install)
 [![Notarized](https://img.shields.io/badge/Apple-notarized-34c759?style=flat-square&logo=apple)](https://github.com/ZephyrDeng/one-shutdown/releases/latest)
-[![Swift](https://img.shields.io/badge/Swift-401%20lines-F05138?style=flat-square&logo=swift&logoColor=white)](Sources/main.swift)
+[![Swift](https://img.shields.io/badge/Swift-505%20lines-F05138?style=flat-square&logo=swift&logoColor=white)](Sources/main.swift)
 [![License: MIT](https://img.shields.io/github/license/ZephyrDeng/one-shutdown?style=flat-square)](LICENSE)
 
 English · [简体中文](README.zh-CN.md)
@@ -72,6 +72,8 @@ Finder, background services and menu-bar utilities are left alone and quit as pa
 2. Open it. A power icon appears in the menu bar. No Dock icon, no window.
 3. *(Optional)* Start it at login: **System Settings → General → Login Items → +** → pick OneShutdown.
 
+OneShutdown checks GitHub Releases once a day, downloads new versions in the background, verifies the signature (must match the same developer Team ID), then replaces itself and relaunches. Click **Check for Updates…** in the menu to run it manually. Updates wait while shutting down, showing a dialog, or blanking the screen.
+
 <details>
 <summary><b>macOS asks to let OneShutdown control "System Events"</b></summary>
 
@@ -90,7 +92,7 @@ cd one-shutdown
 open build/OneShutdown.app
 ```
 
-The app itself is [401 lines of Swift](Sources/main.swift); the beam animation comes from the vendored [BorderBeamKit](Packages/BorderBeamKit/) package (SwiftUI + Metal shaders, ported from the border-beam web library). Read it before you run it.
+The app itself is [505 lines of Swift](Sources/main.swift); the beam animation comes from the vendored [BorderBeamKit](Packages/BorderBeamKit/) package (SwiftUI + Metal shaders, ported from the border-beam web library). Read it before you run it.
 
 ## Ideas & contributing
 
@@ -98,6 +100,7 @@ Issues and PRs are welcome. Some directions people may want:
 
 - [x] Global hotkey (v2.1)
 - [x] Never lock, blank instead (v2.1)
+- [x] Auto-update (v2.1)
 - [ ] Restart / Log Out variants
 - [ ] An "always spare these apps" list
 - [x] Wait for AI agent sessions to flush logs (v2.0)

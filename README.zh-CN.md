@@ -10,7 +10,7 @@
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?style=flat-square&logo=apple)](#安装)
 [![Universal](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555?style=flat-square)](#安装)
 [![Notarized](https://img.shields.io/badge/Apple-notarized-34c759?style=flat-square&logo=apple)](https://github.com/ZephyrDeng/one-shutdown/releases/latest)
-[![Swift](https://img.shields.io/badge/Swift-401%20lines-F05138?style=flat-square&logo=swift&logoColor=white)](Sources/main.swift)
+[![Swift](https://img.shields.io/badge/Swift-505%20lines-F05138?style=flat-square&logo=swift&logoColor=white)](Sources/main.swift)
 [![License: MIT](https://img.shields.io/github/license/ZephyrDeng/one-shutdown?style=flat-square)](LICENSE)
 
 [English](README.md) · 简体中文
@@ -72,6 +72,8 @@ Finder、后台服务和菜单栏小工具不会被强退，它们在系统关�
 2. 打开后，菜单栏会出现电源图标。没有 Dock 图标，也没有窗口。
 3. （可选）开机自启：**系统设置 → 通用 → 登录项 → +** → 选择 OneShutdown。
 
+OneShutdown 每天自动检查 GitHub Release，有新版本会在后台下载、校验签名（必须是同一开发者签名）后自动替换并重启；菜单「检查更新…」可以手动触发。正在关机、有弹窗或黑屏期间会推迟安装。
+
 <details>
 <summary><b>系统询问是否允许 OneShutdown 控制「System Events」</b></summary>
 
@@ -90,7 +92,7 @@ cd one-shutdown
 open build/OneShutdown.app
 ```
 
-App 本体是 [401 行 Swift](Sources/main.swift)，光束动画来自内置的 [BorderBeamKit](Packages/BorderBeamKit/) 包（SwiftUI + Metal shader，移植自 border-beam 网页库）。运行前可以先读一遍。
+App 本体是 [505 行 Swift](Sources/main.swift)，光束动画来自内置的 [BorderBeamKit](Packages/BorderBeamKit/) 包（SwiftUI + Metal shader，移植自 border-beam 网页库）。运行前可以先读一遍。
 
 ## 想法与贡献
 
@@ -98,6 +100,7 @@ App 本体是 [401 行 Swift](Sources/main.swift)，光束动画来自内置的 
 
 - [x] 全局快捷键（v2.1）
 - [x] 永不锁屏但黑屏（v2.1）
+- [x] 自动更新（v2.1）
 - [ ] 重启 / 注销
 - [ ] 「这些 App 不要强退」白名单
 - [x] 等 AI agent 会话写完记录再关机（v2.0）

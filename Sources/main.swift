@@ -1,4 +1,4 @@
-// OneShutdown — 菜单栏一键关机:强制退出所有 App,跳过一切「确认退出/是否保存」弹窗;全局 ⌘⎋⎋ 热键、永不锁屏黑屏
+// OneShutdown — 菜单栏一键关机:强制退出所有 App,跳过一切「确认退出/是否保存」弹窗;全局 ⌘⎋⎋ 热键、永不锁屏黑屏、自动更新
 // 构建: ./build.sh
 
 import AppKit
@@ -8,7 +8,7 @@ import SwiftUI
 import BorderBeamKit
 
 final class Actions: NSObject, NSMenuDelegate {
-    private var busy = false // 防止关机流程进行中重复点击
+    private(set) var busy = false // 防止关机流程进行中重复点击
     private var killedBundles: [String] = [] // 刚强退的 App 的 bundle 路径,用于追杀其残留子进程
 
     // 各 harness 的可执行文件名,与常见可恢复 agent 一一对应
@@ -272,6 +272,7 @@ final class Blackout: NSObject {
     private var timer: Timer?
     private var idleLimit: TimeInterval = 600
     private(set) var enabled = false
+    var isBlank: Bool { !windows.isEmpty }
 
     // 无需任何权限的全局闲置时长(键鼠任意输入都会清零)
     private func idleSeconds() -> TimeInterval {
@@ -350,8 +351,106 @@ final class Blackout: NSObject {
     }
 }
 
+// 自动更新:每天查一次 GitHub 最新 Release,有新版就下载 → 验签(必须与当前 App 同一 Team ID,防被替换成别人的包)→ 原地替换并重启
+final class Updater: NSObject {
+    private let api = URL(string: "https://api.github.com/repos/ZephyrDeng/one-shutdown/releases/latest")!
+    private var checking = false
+    let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+
+    func start() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self.check(manual: false) }
+        Timer.scheduledTimer(withTimeInterval: 24 * 3600, repeats: true) { _ in self.check(manual: false) }
+    }
+
+    @objc func checkNow() { check(manual: true) }
+
+    private func check(manual: Bool) {
+        guard !checking else { return }
+        checking = true
+        URLSession.shared.dataTask(with: api) { data, _, err in
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let tag = (json?["tag_name"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+            let assets = json?["assets"] as? [[String: Any]] ?? []
+            let zip = (assets.first { $0["name"] as? String == "OneShutdown.zip" }?["browser_download_url"] as? String).flatMap(URL.init(string:))
+            DispatchQueue.main.async {
+                guard let zip, !tag.isEmpty else {
+                    return self.finish(manual, zh ? "检查更新失败" : "Update check failed", err?.localizedDescription ?? "")
+                }
+                guard tag.compare(self.current, options: .numeric) == .orderedDescending else {
+                    return self.finish(manual, zh ? "已是最新版本" : "You're up to date", "v\(self.current)")
+                }
+                self.download(zip, manual: manual)
+            }
+        }.resume()
+    }
+
+    private func download(_ url: URL, manual: Bool) {
+        let appURL = URL(fileURLWithPath: Bundle.main.bundlePath)
+        URLSession.shared.downloadTask(with: url) { file, _, err in
+            // itemReplacementDirectory 与 App 同卷,replaceItemAt 才能原子替换
+            guard let file, let dir = try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: appURL, create: true) else {
+                return DispatchQueue.main.async { self.finish(manual, zh ? "下载更新失败" : "Download failed", err?.localizedDescription ?? "") }
+            }
+            let zipPath = dir.appendingPathComponent("u.zip")
+            try? FileManager.default.moveItem(at: file, to: zipPath) // 回调返回后临时文件就被删,必须先挪走
+            let newApp = dir.appendingPathComponent("OneShutdown.app")
+            let ok = self.run("/usr/bin/ditto", ["-x", "-k", zipPath.path, dir.path]).0 == 0
+                && self.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path]).0 == 0
+                && self.teamID(newApp.path) != nil && self.teamID(newApp.path) == self.teamID(appURL.path)
+            DispatchQueue.main.async {
+                ok ? self.install(newApp, at: appURL, manual: manual)
+                   : self.finish(manual, zh ? "更新包验签失败" : "Update signature check failed", "")
+            }
+        }.resume()
+    }
+
+    // 关机中、有弹窗、黑屏盖着时不打断,一分钟后再试
+    private func install(_ newApp: URL, at appURL: URL, manual: Bool) {
+        if actions.busy || NSApp.modalWindow != nil || blackout.isBlank {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { self.install(newApp, at: appURL, manual: manual) }
+            return
+        }
+        do { _ = try FileManager.default.replaceItemAt(appURL, withItemAt: newApp) } catch {
+            return finish(manual, zh ? "自动更新失败,请到 GitHub 手动下载" : "Update failed — download it from GitHub", error.localizedDescription)
+        }
+        // 等本进程退出后再拉起新版;-n 防止 LaunchServices 复用同 bundle id 的旧实例
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; open -n \"$0\"", appURL.path, String(ProcessInfo.processInfo.processIdentifier)]
+        try? relaunch.run()
+        NSApp.terminate(nil)
+    }
+
+    private func finish(_ manual: Bool, _ title: String, _ info: String) {
+        checking = false
+        if !manual { fputs("update: \(title) \(info)\n", stderr); return }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = info
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    private func teamID(_ path: String) -> String? {
+        let out = run("/usr/bin/codesign", ["-dv", "--verbose=2", path]).1
+        let id = out.split(separator: "\n").first { $0.hasPrefix("TeamIdentifier=") }?.dropFirst("TeamIdentifier=".count)
+        return id.map(String.init).flatMap { $0 == "not set" ? nil : $0 }
+    }
+
+    // stdout+stderr 合并(codesign -dv 输出在 stderr);先读完再 wait 防管道写满死锁
+    private func run(_ path: String, _ args: [String]) -> (Int32, String) {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: path); p.arguments = args
+        let out = Pipe(); p.standardOutput = out; p.standardError = out
+        guard (try? p.run()) != nil else { return (-1, "") }
+        let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        p.waitUntilExit()
+        return (p.terminationStatus, text)
+    }
+}
+
 let actions = Actions()
 let blackout = Blackout()
+let updater = Updater()
 let zh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
 
 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -379,6 +478,9 @@ blankItem.target = blackout
 menu.addItem(blankItem)
 menu.addItem(.separator())
 if UserDefaults.standard.bool(forKey: "neverLock") { blackout.setEnabled(true); neverLockItem.state = .on }
+let updateItem = NSMenuItem(title: (zh ? "检查更新…" : "Check for Updates…") + " (v\(updater.current))", action: #selector(Updater.checkNow), keyEquivalent: "")
+updateItem.target = updater
+menu.addItem(updateItem)
 menu.addItem(NSMenuItem(title: zh ? "退出" : "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 item.menu = menu
 menu.delegate = actions // 展开时刷新「运行中 agent」行
@@ -396,6 +498,8 @@ InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
 }, 1, &hotKeySpec, nil, nil)
 let hotKeyStatus = RegisterEventHotKey(UInt32(kVK_Escape), UInt32(cmdKey), EventHotKeyID(signature: OSType(0x4F534854), id: 1), GetApplicationEventTarget(), 0, &hotKeyRef)
 if hotKeyStatus != noErr { fputs("RegisterEventHotKey failed: \(hotKeyStatus)\n", stderr) }
+
+updater.start()
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory) // 不占 Dock
